@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f5f4a">
+  <title>Nos tâches</title>
+  <link rel="icon" href="icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="entete" hidden>
+    <div class="dedans">
+      <a class="retour-portail" href="../" hidden>← Portail</a>
+      <a class="marque" href="#/"><span class="logo" aria-hidden="true">✅</span> Nos tâches</a>
+      <nav class="onglets" aria-label="Pages">
+        <a href="#/" data-onglet="accueil"><span aria-hidden="true">🏠</span> Accueil</a>
+        <a href="#/taches" data-onglet="taches"><span aria-hidden="true">✅</span> Tâches</a>
+        <a href="#/categories" data-onglet="categories"><span aria-hidden="true">🗂️</span> Catégories</a>
+      </nav>
+      <button class="profil" type="button" title="Changer de profil"></button>
+    </div>
+  </header>
+  <main id="page"></main>
+  <nav class="nav-bas" aria-label="Pages" hidden>
+    <a href="#/" data-onglet="accueil"><span aria-hidden="true">🏠</span>Accueil</a>
+    <a href="#/taches" data-onglet="taches"><span aria-hidden="true">✅</span>Tâches</a>
+    <a href="#/categories" data-onglet="categories"><span aria-hidden="true">🗂️</span>Catégories</a>
+  </nav>
+  <dialog id="fenetre"></dialog>
+  <div id="message" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

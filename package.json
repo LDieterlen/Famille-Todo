@@ -1,0 +1,15 @@
+{
+  "name": "nos-taches",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Les tâches de la maison, partagées en famille, sur le réseau local.",
+  "type": "module",
+  "exports": "./site.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  }
+}
