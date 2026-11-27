@@ -90,10 +90,11 @@ function echeanceTexte(t) {
 const pastille = c => (c
   ? h`<span class="cat t-${c.couleur} ${c.proprietaire_id !== moi.id ? 'ext' : ''}">${c.emoji} ${c.nom}</span>`
   : h`<span class="cat t-aucune">📌 Sans catégorie</span>`);
-const noms = gens => (gens.length > 1 ? `${gens.slice(0, -1).map(p => p.nom).join(', ')} et ${gens.at(-1).nom}` : gens[0]?.nom ?? '');
+const noms = gens => (gens.length > 1 ? `${gens.slice(0, -1).map(p => p.nom).join(', ')} et ${gens.at(-1).nom}` : gens[0]?.nom ?? 'personne');
 // Who a task is for: their faces, and in a list the first name only (« Alexandra +1 »).
-const qui = (gens, complet = false) =>
-  h`<span class="qui" title="${noms(gens)}">${gens.map(p => avatar(p))} ${complet || gens.length < 2 ? noms(gens) : `${gens[0].nom} +${gens.length - 1}`}</span>`;
+const qui = (gens, complet = false) => (gens.length
+  ? h`<span class="qui" title="${noms(gens)}">${gens.map(p => avatar(p))} ${complet || gens.length < 2 ? noms(gens) : `${gens[0].nom} +${gens.length - 1}`}</span>`
+  : h`<span class="qui personne">Pour personne</span>`);
 
 // One task in a list: the round to check it, the title (opens its card), what it is and when.
 function ligne(t, { colonnes = false, sansEcheance = false } = {}) {
@@ -425,11 +426,12 @@ function champsCategorie(e) {
       </div>` : ''}`;
 }
 
-// One button per member, several may be chosen; `ids` the chosen ones.
-function gens(liste, ids, action) {
+// One button per member, several may be chosen; `ids` the chosen ones, `auteur` chosen for good.
+function gens(liste, ids, action, auteur = null) {
   return h`
-    <div class="gens">${liste.map(p => h`
-      <button type="button" class="${ids.includes(p.id) ? 'on' : ''}" data-action="${action}" data-valeur="${p.id}" aria-pressed="${String(ids.includes(p.id))}">${avatar(p)}${p.nom}</button>`)}
+    <div class="gens">${liste.map(p => (p.id === auteur
+      ? h`<button type="button" class="on" disabled aria-pressed="true" title="La voit toujours : l’a notée">${avatar(p)}${p.nom}</button>`
+      : h`<button type="button" class="${ids.includes(p.id) ? 'on' : ''}" data-action="${action}" data-valeur="${p.id}" aria-pressed="${String(ids.includes(p.id))}">${avatar(p)}${p.nom}</button>`))}
     </div>`;
 }
 const auteurDe = e => e.auteur_id ?? moi.id;
@@ -437,11 +439,11 @@ function champsPour(e) {
   const partis = e.partis.filter(p => e.pour_ids.includes(p.id));
   return gens([...partis, ...personnes], e.pour_ids, 'pour');
 }
-// The author and the people it is for see it anyway.
+// The people it is for see it anyway; its author too, shown chosen for good.
 function champsVisible(e) {
   const autres = [...e.partis.filter(p => e.visible_ids.includes(p.id)), ...personnes]
-    .filter(p => p.id !== auteurDe(e) && !e.pour_ids.includes(p.id));
-  return autres.length ? gens(autres, e.visible_ids, 'voit') : h`<small class="aide">Toute la famille la voit déjà.</small>`;
+    .filter(p => !e.pour_ids.includes(p.id));
+  return autres.length ? gens(autres, e.visible_ids, 'voit', auteurDe(e)) : h`<small class="aide">Toute la famille la voit déjà.</small>`;
 }
 
 function champsRecurrence(e) {
@@ -498,7 +500,7 @@ function detailsFormulaire(e) {
   return h`
     <div class="champ"><div class="lbl">Quand</div>${champsQuand(e)}</div>
     <div class="champ"><div class="lbl">Catégorie <small>parmi les vôtres</small></div>${champsCategorie(e)}</div>
-    <div class="champ"><div class="lbl">Pour qui <small>une ou plusieurs personnes</small></div>${champsPour(e)}</div>
+    <div class="champ"><div class="lbl">Pour qui <small>une, plusieurs ou personne</small></div>${champsPour(e)}</div>
     <div class="champ"><div class="lbl">Visible aussi par <small>facultatif</small></div>${champsVisible(e)}</div>
     <div class="champ"><div class="lbl">Où <small>facultatif</small></div>${champsLieu(e)}</div>
     <div class="champ large"><div class="lbl">Se répète</div>${champsRecurrence(e)}</div>
@@ -624,13 +626,17 @@ actions.categorie = ({ valeur }) => {
   formulaire.etat.categorie_id = valeur ? Number(valeur) : null;
   majDetails();
 };
-// At least one person: the last one chosen cannot be taken off.
+// It may end up for nobody. Taking myself off, I keep seeing it (« Visible aussi par »), unless I
+// take that off too.
 actions.pour = ({ valeur }) => {
   const e = formulaire.etat;
   const id = Number(valeur);
   toucher('pour_ids');
   if (!e.pour_ids.includes(id)) e.pour_ids = [...e.pour_ids, id];
-  else if (e.pour_ids.length > 1) e.pour_ids = e.pour_ids.filter(x => x !== id);
+  else {
+    e.pour_ids = e.pour_ids.filter(x => x !== id);
+    if (id === moi.id && id !== auteurDe(e)) e.visible_ids = [...e.visible_ids, id];
+  }
   e.visible_ids = e.visible_ids.filter(x => !e.pour_ids.includes(x));
   majDetails();
 };
@@ -1024,7 +1030,7 @@ function grouper(taches, p) {
   if (p.tri === 'ajout') return avecFaites([['Les plus récentes d’abord', reste.sort((a, b) => b.cree_le.localeCompare(a.cree_le)), '']]);
   if (p.tri === 'categorie' || p.tri === 'personne' || p.vue === 'sans') {
     // By person: the tasks for several people together, after the ones for one person.
-    const parCle = p.tri === 'personne' ? t => noms(t.pour) : t => (t.categorie ? `${t.categorie.emoji} ${t.categorie.nom}` : '📌 Sans catégorie');
+    const parCle = p.tri === 'personne' ? t => (t.pour.length ? noms(t.pour) : 'Pour personne') : t => (t.categorie ? `${t.categorie.emoji} ${t.categorie.nom}` : '📌 Sans catégorie');
     const ordre = p.tri === 'personne' ? personnes.map(x => x.nom) : mesCategories.map(c => `${c.emoji} ${c.nom}`);
     const g = Object.entries(grouperPar(reste, parCle))
       .sort(([a], [b]) => ((ordre.indexOf(a) + 1) || 999) - ((ordre.indexOf(b) + 1) || 999) || a.localeCompare(b))

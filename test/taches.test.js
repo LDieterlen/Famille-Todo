@@ -207,16 +207,26 @@ test('a task is seen only by its author, the people it is for and the ones it is
   assert.throws(() => m.annulerRealisation(realisation, thomas), { statut: 404 });
 });
 
-test('a task is for at least one member of the family, me by default', () => {
+test('a task is for members of the family, me by default, or for nobody', () => {
   assert.deepEqual(m.creerTache({ titre: 'Pour moi' }, leo).pour.map(p => p.id), [leo]);
-  assert.deepEqual(m.creerTache({ titre: 'Vide', pour_ids: [] }, leo).pour.map(p => p.id), [leo]);
+  const vide = m.creerTache({ titre: 'Pour personne', pour_ids: [], visible_ids: [thomas] }, leo);
+  assert.deepEqual([vide.pour, vide.visible_par.map(p => p.nom)], [[], ['Thomas']]);
+  assert.ok(m.taches(leo).some(t => t.id === vide.id));
+  assert.ok(!m.accueil(leo, 'moi').caser.some(t => t.id === vide.id));
   assert.throws(() => m.creerTache({ titre: 'x', pour_ids: [999] }, claire), { statut: 400 });
   assert.throws(() => m.creerTache({ titre: 'x', visible_ids: [999] }, claire), { statut: 400 });
   assert.throws(() => m.creerTache({ titre: 'x', pour_ids: 3 }, claire), { statut: 400 });
   const t = m.creerTache({ titre: 'Pour deux', pour_ids: [thomas, leo] }, claire);
-  assert.throws(() => m.modifierTache(t.id, { pour_ids: [] }, claire), { statut: 400 });
   // Changed without saying who: still for the same people.
   assert.deepEqual(m.modifierTache(t.id, { note: 'Vite' }, thomas).pour.map(p => p.nom), ['Léo', 'Thomas']);
+  // Thomas takes himself off but keeps seeing it.
+  const apres = m.modifierTache(t.id, { pour_ids: [leo], visible_ids: [thomas] }, thomas);
+  assert.deepEqual([apres.pour.map(p => p.nom), apres.visible_par.map(p => p.nom)], [['Léo'], ['Thomas']]);
+  assert.ok(m.taches(thomas).some(x => x.id === t.id));
+  // Léo takes himself off without staying: he no longer sees it; Claire, its author, still does.
+  assert.deepEqual(m.modifierTache(t.id, { pour_ids: [] }, leo).pour, []);
+  assert.deepEqual([m.taches(leo).some(x => x.id === t.id), m.taches(claire).some(x => x.id === t.id)], [false, true]);
+  assert.deepEqual(m.creerTache({ titre: 'Sans dire', pour_ids: null }, leo).pour.map(p => p.id), [leo]);
 });
 
 test('the weekly sorting: on Sundays, or when a task waits too long; skipped until next week', () => {

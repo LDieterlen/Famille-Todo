@@ -2,7 +2,7 @@
 // due on a day (quand 'date', time optional), by the end of a week or a month (soft deadline:
 // quand 'semaine' | 'mois', echeance = its last day), or has no date (quand 'aucune'). A soft
 // deadline that has passed, like a task without date, is never late: it waits to be sorted.
-// A task is for one member or several (partages 'pour'), and may be shown to others ('voit'):
+// A task is for members (partages 'pour', possibly none), and may be shown to others ('voit'):
 // only its author and these members see it.
 import path from 'node:path';
 import { ouvrirBase, sauvegarder } from './base.js';
@@ -381,7 +381,8 @@ function lireTache(corps, moi, avant = null) {
   if (quand !== 'aucune' && !d.dateValide(echeance)) throw invalide('Date invalide.');
   if (heure && !d.heureValide(heure)) throw invalide('Heure invalide.');
 
-  // Members only; someone gone may stay where they already were. At least one person: me by default.
+  // Members only; someone gone may stay where they already were. For me unless said otherwise; it
+  // may be for nobody (then only its author and the ones it is shown to see it).
   const deja = new Set(avant ? partagesDe(avant).map(p => p.id) : []);
   const gens = (v, nom) => {
     if (v != null && !Array.isArray(v)) throw invalide(`${nom} : liste de personnes attendue.`);
@@ -389,11 +390,7 @@ function lireTache(corps, moi, avant = null) {
     if (ids.some(id => !deja.has(id) && !membre(id))) throw invalide('Cette personne n’est plus dans la famille.');
     return ids;
   };
-  const pour_ids = gens(corps.pour_ids, 'Pour qui');
-  if (!pour_ids.length) {
-    if (avant) throw invalide('Choisissez au moins une personne pour cette tâche.');
-    pour_ids.push(moi);
-  }
+  const pour_ids = corps.pour_ids == null ? [moi] : gens(corps.pour_ids, 'Pour qui');
   // The author and the people it is for see it anyway.
   const auteur = avant ? avant.auteur_id : moi;
   const visible_ids = gens(corps.visible_ids, 'Visible par').filter(id => id !== auteur && !pour_ids.includes(id));
