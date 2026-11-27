@@ -90,7 +90,10 @@ function echeanceTexte(t) {
 const pastille = c => (c
   ? h`<span class="cat t-${c.couleur} ${c.proprietaire_id !== moi.id ? 'ext' : ''}">${c.emoji} ${c.nom}</span>`
   : h`<span class="cat t-aucune">📌 Sans catégorie</span>`);
-const qui = p => (p ? h`<span class="qui">${avatar(p)} ${p.nom}</span>` : h`<span class="qui tous">Tout le monde</span>`);
+const noms = gens => (gens.length > 1 ? `${gens.slice(0, -1).map(p => p.nom).join(', ')} et ${gens.at(-1).nom}` : gens[0]?.nom ?? '');
+// Who a task is for: their faces, and in a list the first name only (« Alexandra +1 »).
+const qui = (gens, complet = false) =>
+  h`<span class="qui" title="${noms(gens)}">${gens.map(p => avatar(p))} ${complet || gens.length < 2 ? noms(gens) : `${gens[0].nom} +${gens.length - 1}`}</span>`;
 
 // One task in a list: the round to check it, the title (opens its card), what it is and when.
 function ligne(t, { colonnes = false, sansEcheance = false } = {}) {
@@ -307,7 +310,8 @@ actions.ouvrir = async ({ id }) => {
       <div class="haut"><span>Ajoutée${t.auteur ? ` par ${t.auteur.nom}` : ''} le ${jourCourt(t.cree_le.slice(0, 10))}</span>
         <button class="x" type="button" data-action="fermer" aria-label="Fermer">✕</button></div>
       <h2>${t.titre}</h2>
-      <div class="puces-fiche">${pastille(t.categorie)} <span class="info ${t.groupe === 'retard' ? 'r' : ''}">${quand}</span> ${qui(t.pour)}</div>
+      <div class="puces-fiche">${pastille(t.categorie)} <span class="info ${t.groupe === 'retard' ? 'r' : ''}">${quand}</span> ${qui(t.pour, true)}</div>
+      ${t.visible_par.length ? h`<p class="info">👁 Visible aussi par ${noms(t.visible_par)}</p>` : ''}
       ${t.texte_recurrence ? h`<p class="info">↻ ${majuscule(t.texte_recurrence)}</p>` : ''}
       ${t.lieu ? h`
         <div class="lieu-fiche">
@@ -351,9 +355,10 @@ actions.modifier = async ({ id }) => {
 // in the side panel (full screen on a phone) otherwise. `etat` holds what is chosen; the fields
 // the title filled are replaced while it is typed, unless chosen by hand (`touches`).
 
+// For me by default; seen only by me and the people it is for, unless shown to others.
 const etatVide = () => ({
-  titre: '', quand: 'aucune', echeance: null, heure: null, categorie_id: null, pour_id: null, lieu: null,
-  recurrence: null, note: '', touches: new Set(), reconnus: [], ajoutCategorie: false,
+  titre: '', quand: 'aucune', echeance: null, heure: null, categorie_id: null, pour_ids: [moi.id], visible_ids: [],
+  partis: [], lieu: null, recurrence: null, note: '', touches: new Set(), reconnus: [], ajoutCategorie: false,
 });
 
 function etatDe(t) {
@@ -367,13 +372,16 @@ function etatDe(t) {
     heure: t.heure,
     categorie_id: t.categorie?.id ?? null,
     categorieAutre: t.categorie && t.categorie.proprietaire_id !== moi.id ? t.categorie : null,
-    pour_id: t.pour?.id ?? null,
-    pourParti: t.pour && !personnes.some(p => p.id === t.pour.id) ? t.pour : null,
+    auteur_id: t.auteur?.id ?? null,
+    pour_ids: t.pour.map(p => p.id),
+    visible_ids: t.visible_par.map(p => p.id),
+    // People gone from the family stay where they were, until taken off.
+    partis: [...t.pour, ...t.visible_par].filter(p => !personnes.some(x => x.id === p.id)),
     lieu: t.lieu,
     recurrence: t.recurrence,
     note: t.note ?? '',
     // Nothing is guessed again from the title of an existing task.
-    touches: new Set(['quand', 'heure', 'categorie_id', 'pour_id', 'recurrence']),
+    touches: new Set(['quand', 'heure', 'categorie_id', 'pour_ids', 'recurrence']),
   };
 }
 
@@ -417,13 +425,23 @@ function champsCategorie(e) {
       </div>` : ''}`;
 }
 
-function champsPour(e) {
+// One button per member, several may be chosen; `ids` the chosen ones.
+function gens(liste, ids, action) {
   return h`
-    <div class="gens">
-      ${choix(e.pour_id == null, 'pour', '', 'Tout le monde', 't2')}
-      ${e.pourParti ? h`<button type="button" class="on" data-action="pour" data-valeur="${e.pourParti.id}">${avatar(e.pourParti)}${e.pourParti.nom}</button>` : ''}
-      ${personnes.map(p => h`<button type="button" class="${e.pour_id === p.id ? 'on' : ''}" data-action="pour" data-valeur="${p.id}" aria-pressed="${String(e.pour_id === p.id)}">${avatar(p)}${p.nom}</button>`)}
+    <div class="gens">${liste.map(p => h`
+      <button type="button" class="${ids.includes(p.id) ? 'on' : ''}" data-action="${action}" data-valeur="${p.id}" aria-pressed="${String(ids.includes(p.id))}">${avatar(p)}${p.nom}</button>`)}
     </div>`;
+}
+const auteurDe = e => e.auteur_id ?? moi.id;
+function champsPour(e) {
+  const partis = e.partis.filter(p => e.pour_ids.includes(p.id));
+  return gens([...partis, ...personnes], e.pour_ids, 'pour');
+}
+// The author and the people it is for see it anyway.
+function champsVisible(e) {
+  const autres = [...e.partis.filter(p => e.visible_ids.includes(p.id)), ...personnes]
+    .filter(p => p.id !== auteurDe(e) && !e.pour_ids.includes(p.id));
+  return autres.length ? gens(autres, e.visible_ids, 'voit') : h`<small class="aide">Toute la famille la voit déjà.</small>`;
 }
 
 function champsRecurrence(e) {
@@ -480,7 +498,8 @@ function detailsFormulaire(e) {
   return h`
     <div class="champ"><div class="lbl">Quand</div>${champsQuand(e)}</div>
     <div class="champ"><div class="lbl">Catégorie <small>parmi les vôtres</small></div>${champsCategorie(e)}</div>
-    <div class="champ"><div class="lbl">Pour qui <small>facultatif</small></div>${champsPour(e)}</div>
+    <div class="champ"><div class="lbl">Pour qui <small>une ou plusieurs personnes</small></div>${champsPour(e)}</div>
+    <div class="champ"><div class="lbl">Visible aussi par <small>facultatif</small></div>${champsVisible(e)}</div>
     <div class="champ"><div class="lbl">Où <small>facultatif</small></div>${champsLieu(e)}</div>
     <div class="champ large"><div class="lbl">Se répète</div>${champsRecurrence(e)}</div>
     <div class="champ large"><div class="lbl">Note</div>
@@ -509,11 +528,14 @@ function surTitre(valeur) {
   e.titre = valeur;
   if (e.id) return;
   const lu = deviner(valeur, { aujourdhui: jour, categories: mesCategories, personnes });
-  e.reconnus = lu.reconnus.filter(r => !e.touches.has({ date: 'quand', heure: 'heure', 'catégorie': 'categorie_id', 'pour qui': 'pour_id', 'répétition': 'recurrence' }[r]));
+  e.reconnus = lu.reconnus.filter(r => !e.touches.has({ date: 'quand', heure: 'heure', 'catégorie': 'categorie_id', 'pour qui': 'pour_ids', 'répétition': 'recurrence' }[r]));
   if (!e.touches.has('quand')) [e.quand, e.echeance] = [lu.quand ?? 'aucune', lu.echeance ?? null];
   if (!e.touches.has('heure')) e.heure = lu.heure ?? null;
   if (!e.touches.has('categorie_id')) e.categorie_id = lu.categorie_id ?? null;
-  if (!e.touches.has('pour_id')) e.pour_id = lu.pour_id ?? null;
+  if (!e.touches.has('pour_ids')) {
+    e.pour_ids = lu.pour_ids ?? [moi.id];
+    e.visible_ids = e.visible_ids.filter(id => !e.pour_ids.includes(id));
+  }
   if (!e.touches.has('recurrence')) e.recurrence = lu.recurrence ?? null;
   e.titreLu = lu.titre;
   majDetails();
@@ -602,9 +624,20 @@ actions.categorie = ({ valeur }) => {
   formulaire.etat.categorie_id = valeur ? Number(valeur) : null;
   majDetails();
 };
+// At least one person: the last one chosen cannot be taken off.
 actions.pour = ({ valeur }) => {
-  toucher('pour_id');
-  formulaire.etat.pour_id = valeur ? Number(valeur) : null;
+  const e = formulaire.etat;
+  const id = Number(valeur);
+  toucher('pour_ids');
+  if (!e.pour_ids.includes(id)) e.pour_ids = [...e.pour_ids, id];
+  else if (e.pour_ids.length > 1) e.pour_ids = e.pour_ids.filter(x => x !== id);
+  e.visible_ids = e.visible_ids.filter(x => !e.pour_ids.includes(x));
+  majDetails();
+};
+actions.voit = ({ valeur }) => {
+  const e = formulaire.etat;
+  const id = Number(valeur);
+  e.visible_ids = e.visible_ids.includes(id) ? e.visible_ids.filter(x => x !== id) : [...e.visible_ids, id];
   majDetails();
 };
 actions.recurrence = ({ valeur }) => {
@@ -681,7 +714,8 @@ async function envoyer() {
     echeance: e.echeance,
     heure: e.quand === 'date' ? e.heure : null,
     categorie_id: e.categorie_id,
-    pour_id: e.pour_id,
+    pour_ids: e.pour_ids,
+    visible_ids: e.visible_ids,
     recurrence: e.recurrence,
     lieu: e.lieu?.id ? { id: e.lieu.id } : e.lieu,
   };
@@ -789,7 +823,7 @@ async function pageAccueil() {
           ${COMPTEURS.map(([nom, classe, texte]) => h`<button type="button" class="${classe}" data-action="aller" data-valeur="${nom}"><b>${compte[nom]}</b><small>${texte(compte[nom]).replace(/^\d+ /, '')}</small></button>`)}
         </div>
         <div class="filtres"><span class="l">Afficher</span>
-          <button type="button" class="puce ${a.pour === 'tous' ? 'on' : ''}" data-action="accueil-pour" data-valeur="tous">Tout le monde</button>
+          <button type="button" class="puce ${a.pour === 'tous' ? 'on' : ''}" data-action="accueil-pour" data-valeur="tous">Toutes</button>
           <button type="button" class="puce ${a.pour === 'moi' ? 'on' : ''}" data-action="accueil-pour" data-valeur="moi">${avatar(moi)} Pour moi</button>
         </div>
         ${rienNePresse ? h`
@@ -829,7 +863,7 @@ async function pageAccueil() {
             <div class="sep">Chez les autres</div>
             ${a.categories.autres.filter(c => !c.comme).map(c => h`
               <a href="#/taches" data-action="filtrer-categorie" data-cle="${c.cle}" class="ext t-${c.couleur}"><span class="e">${c.emoji}</span>${c.nom}<small>· ${c.proprietaire.nom}</small>
-                <span class="n ${c.en_retard ? 'r' : ''}">${c.pour_moi + c.pour_tous}${c.en_retard ? ` · ${c.en_retard} en retard` : ''}</span></a>`)}` : ''}
+                <span class="n ${c.en_retard ? 'r' : ''}">${c.a_faire}${c.en_retard ? ` · ${c.en_retard} en retard` : ''}</span></a>`)}` : ''}
           <a class="lien" href="#/categories">Gérer mes catégories →</a>
         </div>
         ${a.fait.length ? h`
@@ -920,10 +954,12 @@ async function pageTaches(recharger = true) {
   const mesCles = new Set(resume.miennes.map(c => c.cle));
   const autresCles = [...new Map(resume.autres.filter(c => !mesCles.has(c.cle)).map(c => [c.cle, c])).values()];
   const dansVue = (t, v) => (v === 'datees' ? t.quand === 'date' : v === 'souples' ? ['semaine', 'mois'].includes(t.quand) : v === 'sans' ? t.quand === 'aucune' : true);
+  // « tous » was « for everyone only », gone with « Tout le monde ».
+  const pour = p.pour === 'tous' ? '' : p.pour;
   const garde = toutes.filter(t =>
     (p.etat === 'toutes' || (p.etat === 'faites') === !!t.faite_le)
     && (!p.cat || (p.cat === 'aucune' ? !t.categorie : t.categorie?.cle === p.cat))
-    && (!p.pour || (p.pour === 'tous' ? !t.pour : t.pour?.id === Number(p.pour)))
+    && (!pour || t.pour.some(x => x.id === Number(pour)))
     && (!p.recurrentes || t.recurrence)
     && (!p.adresse || t.lieu)
     && (p.etat !== 'afaire' || dansVue(t, p.vue))
@@ -945,8 +981,8 @@ async function pageTaches(recharger = true) {
         <input id="recherche" class="cherche" type="search" placeholder="🔍 Chercher une tâche, un lieu…" value="${recherche}" aria-label="Chercher">
         <label class="select">Trier par <select data-change="liste-select" data-cle="tri">${TRIS.map(([v, t]) => h`<option value="${v}" ${p.tri === v ? 'selected' : ''}>${t}</option>`)}</select></label>
         <label class="select">Pour <select data-change="liste-select" data-cle="pour">
-          <option value="">tout le monde</option><option value="tous" ${p.pour === 'tous' ? 'selected' : ''}>« tout le monde » seulement</option>
-          ${personnes.map(x => h`<option value="${x.id}" ${String(p.pour) === String(x.id) ? 'selected' : ''}>${x.nom}</option>`)}</select></label>
+          <option value="">toutes les personnes</option>
+          ${personnes.map(x => h`<option value="${x.id}" ${String(pour) === String(x.id) ? 'selected' : ''}>${x.nom}</option>`)}</select></label>
         <div class="etats">${[['afaire', 'À faire'], ['faites', 'Faites'], ['toutes', 'Toutes']].map(([v, t]) => h`
           <button type="button" class="${p.etat === v ? 'on' : ''}" data-action="liste" data-cle="etat" data-valeur="${v}" aria-pressed="${String(p.etat === v)}">${t}</button>`)}</div>
       </div>
@@ -963,7 +999,7 @@ async function pageTaches(recharger = true) {
       ${groupes.length ? groupes.map(([titre, ts, classe]) => h`
         <div class="groupe ${classe ?? ''}">${titre}<span class="filet"></span><span class="n">${ts.length}</span></div>
         <div class="liste colonnes">${ts.map(t => ligne(t, { colonnes: true }))}</div>`)
-        : h`<p class="vide">${recherche || p.cat || p.pour || p.recurrentes || p.adresse ? 'Aucune tâche ne correspond.' : 'Rien à faire : profitez-en !'}</p>`}
+        : h`<p class="vide">${recherche || p.cat || pour || p.recurrentes || p.adresse ? 'Aucune tâche ne correspond.' : 'Rien à faire : profitez-en !'}</p>`}
     </div>`);
   const champ = page.querySelector('#recherche');
   champ.addEventListener('input', () => {
@@ -987,8 +1023,9 @@ function grouper(taches, p) {
   const avecFaites = groupes => [...groupes, ['Faites', faites, '']].filter(([, ts]) => ts.length);
   if (p.tri === 'ajout') return avecFaites([['Les plus récentes d’abord', reste.sort((a, b) => b.cree_le.localeCompare(a.cree_le)), '']]);
   if (p.tri === 'categorie' || p.tri === 'personne' || p.vue === 'sans') {
-    const parCle = p.tri === 'personne' ? t => (t.pour ? t.pour.nom : 'Tout le monde') : t => (t.categorie ? `${t.categorie.emoji} ${t.categorie.nom}` : '📌 Sans catégorie');
-    const ordre = p.tri === 'personne' ? [...personnes.map(x => x.nom), 'Tout le monde'] : mesCategories.map(c => `${c.emoji} ${c.nom}`);
+    // By person: the tasks for several people together, after the ones for one person.
+    const parCle = p.tri === 'personne' ? t => noms(t.pour) : t => (t.categorie ? `${t.categorie.emoji} ${t.categorie.nom}` : '📌 Sans catégorie');
+    const ordre = p.tri === 'personne' ? personnes.map(x => x.nom) : mesCategories.map(c => `${c.emoji} ${c.nom}`);
     const g = Object.entries(grouperPar(reste, parCle))
       .sort(([a], [b]) => ((ordre.indexOf(a) + 1) || 999) - ((ordre.indexOf(b) + 1) || 999) || a.localeCompare(b))
       .map(([titre, ts]) => [titre, ts.sort(p.vue === 'sans' ? anciennes : parEcheance), '']);
@@ -1054,17 +1091,17 @@ async function pageCategories() {
       <aside>
         <div class="carte">
           <h3>Chez les autres</h3>
-          <p class="aide">Les catégories des autres qui rangent des tâches vous concernant. Celles qui portent le même nom que les vôtres sont regroupées avec elles.</p>
+          <p class="aide">Les catégories des autres qui rangent des tâches que vous voyez. Celles qui portent le même nom que les vôtres sont regroupées avec elles.</p>
           ${r.autres.length ? Object.values(parPersonne).map(cs => h`
             <div class="proprietaire">${avatar(cs[0].proprietaire)} ${cs[0].proprietaire.nom}</div>
             ${cs.map(c => h`
               <div class="autre-cat t-${c.couleur}">
                 <span class="cat ext">${c.emoji} ${c.nom}</span>
-                <small>${[c.pour_moi && pluriel(c.pour_moi, 'tâche pour moi', 'tâches pour moi'), c.pour_tous && pluriel(c.pour_tous, 'tâche pour tous', 'tâches pour tous')].filter(Boolean).join(' · ')}</small>
+                <small>${pluriel(c.a_faire, 'tâche')}${c.pour_moi === c.a_faire ? ' · pour moi' : c.pour_moi ? ` · dont ${c.pour_moi} pour moi` : ''}</small>
                 ${c.comme ? h`<span class="comme">= votre ${r.miennes.find(m => m.id === c.comme)?.nom}</span>`
                   : h`<button class="bouton petit second" type="button" data-action="reprendre" data-id="${c.id}">＋ Reprendre</button>`}
               </div>`)}`)
-            : h`<p class="vide-petit">Personne d’autre ne range encore de tâche qui vous concerne.</p>`}
+            : h`<p class="vide-petit">Personne d’autre ne range encore de tâche que vous voyez.</p>`}
         </div>
       </aside>
     </div>`);
@@ -1229,7 +1266,7 @@ async function pageTri() {
       <div class="carte question">
         <div class="surtitre">${t.groupe === 'a-trier' ? `Prévue ${echeanceTexte(t)}` : 'Toujours d’actualité ?'}</div>
         <h2>${t.titre}</h2>
-        <p class="aide">${t.categorie ? `${t.categorie.emoji} ${t.categorie.nom}` : '📌 Sans catégorie'} · ${t.pour ? `pour ${t.pour.nom}` : 'pour tout le monde'}<br>
+        <p class="aide">${t.categorie ? `${t.categorie.emoji} ${t.categorie.nom}` : '📌 Sans catégorie'} · pour ${noms(t.pour)}<br>
           Notée${t.auteur ? ` par ${t.auteur.nom}` : ''} le ${quantieme(j)} ${d.NOMS_MOIS[m - 1]}, ${ageLong(t.age)}</p>
         <div class="reponses">
           <button class="bouton second" type="button" data-action="trier" data-valeur="semaine">Cette semaine</button>
@@ -1364,7 +1401,7 @@ actions['modifier-membre'] = ({ id }) => {
 };
 actions['retirer-membre'] = async ({ id }) => {
   const p = personnes.find(x => x.id === Number(id));
-  if (!confirm(`Retirer ${p.nom} de la famille ? Ses tâches à faire passeront à « Tout le monde » ; son historique reste.`)) return;
+  if (!confirm(`Retirer ${p.nom} de la famille ? Ses tâches et son historique restent ; ceux qui les voient pourront les confier à quelqu’un d’autre.`)) return;
   await api('DELETE', `api/personnes/${p.id}`);
   await rafraichir();
 };

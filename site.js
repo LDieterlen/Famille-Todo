@@ -49,9 +49,9 @@ const routes = [
   ['DELETE', /^\/api\/personnes\/(\d+)$/, ({ params }) => m.supprimerPersonne(params[0]), true, true],
 
   ['GET', /^\/api\/accueil$/, ({ moi }) => m.accueil(moi.id), true],
-  ['GET', /^\/api\/taches$/, ({ url }) => m.taches({ faites: url.searchParams.has('faites') }), true],
+  ['GET', /^\/api\/taches$/, ({ url, moi }) => m.taches(moi.id, { faites: url.searchParams.has('faites') }), true],
   ['POST', /^\/api\/taches$/, ({ corps, moi }) => m.creerTache(corps, moi.id), true],
-  ['GET', /^\/api\/taches\/(\d+)$/, ({ params }) => m.tache(params[0]), true],
+  ['GET', /^\/api\/taches\/(\d+)$/, ({ params, moi }) => m.tache(params[0], moi.id), true],
   ['PATCH', /^\/api\/taches\/(\d+)$/, ({ params, corps, moi }) => m.modifierTache(params[0], corps, moi.id), true],
   ['DELETE', /^\/api\/taches\/(\d+)$/, ({ params, corps, moi }) => m.supprimerTache(params[0], moi.id, corps.version), true],
   ['POST', /^\/api\/taches\/(\d+)\/fait$/, ({ params, corps, moi }) => m.cocher(params[0], moi.id, corps.version), true],
@@ -60,7 +60,7 @@ const routes = [
   ['GET', /^\/api\/tri$/, ({ moi }) => m.aTrier(moi.id), true],
   ['POST', /^\/api\/tri$/, ({ moi }) => m.triFait(moi.id), true],
 
-  ['GET', /^\/api\/lieux$/, ({ url }) => m.lieux(url.searchParams.get('q') ?? ''), true],
+  ['GET', /^\/api\/lieux$/, ({ url, moi }) => m.lieux(url.searchParams.get('q') ?? '', moi.id), true],
 
   ['GET', /^\/api\/categories$/, ({ moi }) => m.resumeCategories(moi.id), true],
   ['POST', /^\/api\/categories$/, ({ corps, moi }) => m.creerCategorie(corps, moi.id), true],

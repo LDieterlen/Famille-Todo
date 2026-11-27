@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // One entry per version of the schema, applied in order. Never change an entry
 // once released: append a new one (e.g. `ALTER TABLE taches ADD COLUMN priorite INTEGER;`).
-const MIGRATIONS = [
+export const MIGRATIONS = [
   // 1. Initial schema.
   `
 -- The family: from the portal when mounted (same ids), or managed here when alone. A member who
@@ -75,6 +75,27 @@ CREATE TABLE preferences (
   valeur TEXT NOT NULL,
   PRIMARY KEY (personne_id, cle)
 );`,
+  // 2. A task is for one person or several, and may be shown to others: only its author and
+  // these people see it. taches.pour_id is no longer used.
+  `
+CREATE TABLE partages (
+  tache_id INTEGER NOT NULL REFERENCES taches(id) ON DELETE CASCADE,
+  personne_id INTEGER NOT NULL REFERENCES personnes(id),
+  role TEXT NOT NULL CHECK (role IN ('pour', 'voit')),
+  PRIMARY KEY (tache_id, personne_id)
+) WITHOUT ROWID;
+CREATE INDEX partages_personne ON partages (personne_id);
+INSERT INTO partages (tache_id, personne_id, role) SELECT id, pour_id, 'pour' FROM taches WHERE pour_id IS NOT NULL;
+-- What was for everyone is now for Alexandra and Léandre (by first name); failing them, for its author.
+INSERT INTO partages (tache_id, personne_id, role)
+  SELECT t.id, p.id, 'pour' FROM taches t
+  JOIN personnes p ON p.parti = 0
+   AND lower(substr(trim(p.nom) || ' ', 1, instr(trim(p.nom) || ' ', ' ') - 1)) IN ('alexandra', 'léandre', 'leandre')
+  WHERE t.pour_id IS NULL;
+INSERT INTO partages (tache_id, personne_id, role)
+  SELECT t.id, t.auteur_id, 'pour' FROM taches t
+  WHERE t.auteur_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM partages s WHERE s.tache_id = t.id);
+UPDATE taches SET pour_id = NULL;`,
 ];
 
 export const VERSION = MIGRATIONS.length;

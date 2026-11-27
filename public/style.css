@@ -176,6 +176,7 @@ textarea.input { resize: vertical; min-height: 3.2rem; }
 .cat.ext { background: transparent; border: 1px dashed var(--cc); }
 .qui { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 .qui .av { width: 18px; height: 18px; font-size: .55rem; }
+.qui .av + .av { margin-left: -.45rem; box-shadow: 0 0 0 2px var(--carte); }
 .souple {
   font-size: .76rem; font-weight: 650; color: var(--or-texte); background: var(--or-clair); border: 1px dashed var(--or);
   border-radius: 999px; padding: .05rem .55rem; white-space: nowrap;

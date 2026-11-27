@@ -85,15 +85,19 @@ test('the pages are served below the mount point, with relative addresses only, 
   }
 });
 
-test('a member who leaves keeps their history; what was for them is now for everyone', async () => {
+test('a member who leaves keeps their tasks and history, and no new task goes to them', async () => {
   profil = 4;
-  const { corps: pourLea } = await appel('POST', 'api/taches', { titre: 'Ranger la chambre', pour_id: 9 });
-  const { corps: deLea } = await appel('POST', 'api/taches', { titre: 'Arroser', pour_id: 9 });
+  const { corps: pourLea } = await appel('POST', 'api/taches', { titre: 'Ranger la chambre', pour_ids: [9] });
+  const { corps: deLea } = await appel('POST', 'api/taches', { titre: 'Arroser', pour_ids: [9] });
   await appel('POST', `api/taches/${deLea.id}/fait`, {});
   site.synchroniserFamille([famille[0], { ...famille[1], nom: 'Robert' }]);
   assert.deepEqual(site.listerPersonnes().map(p => p.nom), ['Alice', 'Robert']);
-  assert.equal(m.tache(pourLea.id).pour, null);
-  assert.equal(m.tache(deLea.id).pour.nom, 'Léa');
+  assert.deepEqual(m.tache(pourLea.id, 4).pour.map(p => p.nom), ['Léa']);
+  assert.equal(m.tache(deLea.id, 4).faite_par.nom, 'Alice');
+  assert.equal((await appel('POST', 'api/taches', { titre: 'Pour Léa', pour_ids: [9] })).statut, 400);
+  // Still hers until someone else takes it.
+  const { corps: reprise } = await appel('PATCH', `api/taches/${pourLea.id}`, { pour_ids: [9, 7] });
+  assert.deepEqual(reprise.pour.map(p => p.nom), ['Léa', 'Robert']);
   assert.ok(readdirSync(path.join(DONNEES, 'sauvegardes')).some(f => f.endsWith('-avant-retrait-9.db')));
   // Back in the family (a portal backup restored): nothing was lost.
   site.synchroniserFamille(famille);

@@ -14,7 +14,7 @@ const claire = m.creerPersonne({ nom: 'Claire', couleur: '#b3362f', connexion: t
 const thomas = m.creerPersonne({ nom: 'Thomas', couleur: '#2f7fa8', connexion: true }).id;
 const leo = m.creerPersonne({ nom: 'Léo', couleur: '#4a9b77' }).id;
 const categorie = (moi, nom) => m.resumeCategories(moi).miennes.find(c => c.nom === nom).id;
-const groupe = id => m.taches({ faites: true }).find(t => t.id === id)?.groupe;
+const groupe = (id, moi = claire) => m.taches(moi, { faites: true }).find(t => t.id === id)?.groupe;
 
 test('each member starts with categories of their own', () => {
   const { miennes } = m.resumeCategories(claire);
@@ -32,14 +32,14 @@ test('without a date by default; a soft deadline is never late, it waits to be s
   assert.equal(colis.groupe, 'semaine');
   maintenant = { jour: '2026-12-01', heure: '09:00' };
   assert.equal(groupe(colis.id), 'a-trier');
-  assert.ok(m.taches().find(t => t.id === colis.id).a_revoir);
+  assert.ok(m.taches(claire).find(t => t.id === colis.id).a_revoir);
   assert.ok(!m.accueil(claire).retard.some(t => t.id === colis.id));
 });
 
 test('dated tasks: late, today, this week, later', () => {
   const ids = ['2026-11-20', '2026-11-23', '2026-11-29', '2026-11-30']
     .map(echeance => m.creerTache({ titre: echeance, quand: 'date', echeance }, claire).id);
-  assert.deepEqual(ids.map(groupe), ['retard', 'aujourdhui', 'semaine', 'plus-tard']);
+  assert.deepEqual(ids.map(id => groupe(id)), ['retard', 'aujourdhui', 'semaine', 'plus-tard']);
   assert.throws(() => m.creerTache({ titre: 'x', quand: 'date', echeance: '2026-02-30' }, claire), { statut: 400 });
   assert.throws(() => m.creerTache({ titre: ' ' }, claire), { statut: 400 });
 });
@@ -47,21 +47,21 @@ test('dated tasks: late, today, this week, later', () => {
 test('a task without date gets old, and « à revoir » after 30 days; keeping it starts again', () => {
   const t = m.creerTache({ titre: 'Trier les photos' }, thomas);
   maintenant = { jour: '2026-12-24', heure: '10:00' };
-  let vue = m.taches().find(x => x.id === t.id);
+  let vue = m.taches(thomas).find(x => x.id === t.id);
   assert.equal(vue.age, 31);
   assert.ok(vue.a_revoir);
   assert.ok(m.aTrier(thomas).some(x => x.id === t.id));
   m.garderSansDate(t.id, thomas, vue.version);
-  vue = m.taches().find(x => x.id === t.id);
+  vue = m.taches(thomas).find(x => x.id === t.id);
   assert.equal(vue.age, 0);
   assert.ok(!vue.a_revoir);
 });
 
 test('checking a task: noted with who and when, and undone with « Annuler »', () => {
-  const t = m.creerTache({ titre: 'Payer la cantine', quand: 'date', echeance: '2026-11-20' }, claire);
+  const t = m.creerTache({ titre: 'Payer la cantine', quand: 'date', echeance: '2026-11-20', pour_ids: [claire, thomas] }, claire);
   const { realisation, revient } = m.cocher(t.id, thomas, t.version);
   assert.equal(revient, null);
-  const faite = m.tache(t.id);
+  const faite = m.tache(t.id, claire);
   assert.equal(faite.groupe, 'faite');
   assert.equal(faite.faite_par.nom, 'Thomas');
   assert.equal(faite.historique.length, 1);
@@ -69,7 +69,7 @@ test('checking a task: noted with who and when, and undone with « Annuler »', 
   assert.throws(() => m.annulerRealisation(realisation, claire), { statut: 403 });
   m.annulerRealisation(realisation, thomas);
   assert.equal(groupe(t.id), 'retard');
-  assert.equal(m.tache(t.id).historique.length, 0);
+  assert.equal(m.tache(t.id, thomas).historique.length, 0);
 });
 
 test('a recurring task comes back instead of leaving, and never piles up', () => {
@@ -78,9 +78,9 @@ test('a recurring task comes back instead of leaving, and never piles up', () =>
   maintenant = { jour: '2026-12-08', heure: '20:00' }; // two weeks late, a Tuesday
   const { revient, realisation } = m.cocher(poubelle.id, thomas);
   assert.equal(revient, '2026-12-14');
-  assert.equal(m.tache(poubelle.id).nb_faites, 1);
+  assert.equal(m.tache(poubelle.id, thomas).nb_faites, 1);
   m.annulerRealisation(realisation, thomas);
-  assert.equal(m.tache(poubelle.id).echeance, '2026-11-23');
+  assert.equal(m.tache(poubelle.id, thomas).echeance, '2026-11-23');
   const hotte = m.creerTache({ titre: 'Filtre de la hotte', recurrence: { f: 'mois', n: 3, mode: 'apres' } }, claire);
   maintenant = { jour: '2026-12-02', heure: '10:00' };
   assert.equal(m.cocher(hotte.id, claire).revient, '2027-03-02');
@@ -96,24 +96,26 @@ test('a recurring task comes back instead of leaving, and never piles up', () =>
 });
 
 test('a change made on a task changed since it was opened is refused, with who did it', () => {
-  const t = m.creerTache({ titre: 'Lampe' }, claire);
+  const t = m.creerTache({ titre: 'Lampe', pour_ids: [thomas] }, claire);
   m.modifierTache(t.id, { note: 'La bleue', version: t.version }, thomas);
   assert.throws(() => m.modifierTache(t.id, { note: 'La rouge', version: t.version }, claire),
     { statut: 409, message: /Thomas vient de modifier/ });
   assert.throws(() => m.supprimerTache(t.id, claire, t.version), { statut: 409 });
-  assert.equal(m.tache(t.id).note, 'La bleue');
+  assert.equal(m.tache(t.id, claire).note, 'La bleue');
 });
 
 test('my categories only; the one someone else gave a task stays when I edit it', () => {
   const voiture = m.creerCategorie({ nom: 'Voiture', emoji: '🚗', couleur: 'gris' }, thomas);
   assert.throws(() => m.creerTache({ titre: 'x', categorie_id: voiture.id }, claire), { statut: 400 });
-  const garage = m.creerTache({ titre: 'Appeler le garage', categorie_id: voiture.id }, thomas);
+  const garage = m.creerTache({ titre: 'Appeler le garage', categorie_id: voiture.id, pour_ids: [thomas, claire] }, thomas);
   const vue = m.modifierTache(garage.id, { note: 'Avant samedi' }, claire);
   assert.equal(vue.categorie.nom, 'Voiture');
-  // Seen from Claire: « Chez les autres », a task for everyone.
+  // Seen from Claire: « Chez les autres », a task for her.
   const autre = m.resumeCategories(claire).autres.find(c => c.id === voiture.id);
-  assert.equal(autre.pour_tous, 1);
+  assert.deepEqual([autre.a_faire, autre.pour_moi], [1, 1]);
   assert.equal(autre.comme, null);
+  // Léo sees none of it.
+  assert.equal(m.resumeCategories(leo).autres.find(c => c.id === voiture.id), undefined);
   const reprise = m.reprendreCategorie(voiture.id, claire);
   assert.equal(reprise.proprietaire_id, claire);
   assert.equal(m.resumeCategories(claire).autres.find(c => c.id === voiture.id).comme, reprise.id);
@@ -129,12 +131,12 @@ test('deleting a category loses nothing: its tasks go where I say', () => {
   m.cocher(b.id, claire);
   assert.throws(() => m.supprimerCategorie(travail, claire, categorie(thomas, 'Papiers')), { statut: 403 });
   m.supprimerCategorie(travail, claire, papiers);
-  assert.equal(m.tache(a.id).categorie.nom, 'Papiers');
-  assert.equal(m.tache(b.id).categorie.nom, 'Papiers');
+  assert.equal(m.tache(a.id, claire).categorie.nom, 'Papiers');
+  assert.equal(m.tache(b.id, claire).categorie.nom, 'Papiers');
   const sante = categorie(claire, 'Santé');
   const c = m.creerTache({ titre: 'Dentiste', categorie_id: sante }, claire);
   m.supprimerCategorie(sante, claire);
-  assert.equal(m.tache(c.id).categorie, null);
+  assert.equal(m.tache(c.id, claire).categorie, null);
 });
 
 test('my order of categories, all of them and only them', () => {
@@ -150,19 +152,71 @@ test('a place is noted once and offered again, the most used first', () => {
   const b = m.creerTache({ titre: 'Contrôle', lieu: { nom: 'Cabinet Dr Martin', adresse: '12 rue des Lilas, Vannes' } }, claire);
   assert.equal(a.lieu.id, b.lieu.id);
   m.creerTache({ titre: 'Ordonnance', lieu: { nom: 'Pharmacie du Marché' } }, claire);
-  assert.deepEqual(m.lieux('dr mar').map(l => l.nom), ['Cabinet Dr Martin']);
-  assert.equal(m.lieux('')[0].nom, 'Cabinet Dr Martin');
-  assert.equal(m.lieux('lilas').length, 1);
+  assert.deepEqual(m.lieux('dr mar', claire).map(l => l.nom), ['Cabinet Dr Martin']);
+  assert.equal(m.lieux('', claire)[0].nom, 'Cabinet Dr Martin');
+  assert.equal(m.lieux('lilas', claire).length, 1);
+  // Only the places of the tasks one sees.
+  assert.equal(m.lieux('lilas', leo).length, 0);
+  assert.throws(() => m.creerTache({ titre: 'Sonde', lieu: { id: a.lieu.id } }, leo), { statut: 400 });
+  // Shown to Léo, it is his to use too.
+  m.modifierTache(b.id, { visible_ids: [leo] }, claire);
+  assert.equal(m.creerTache({ titre: 'Visite', lieu: { id: a.lieu.id } }, leo).lieu.nom, 'Cabinet Dr Martin');
 });
 
-test('home: mine and everyone’s first in « À caser »; « Pour moi » leaves out the others’', () => {
-  const pourLeo = m.creerTache({ titre: 'Ranger la chambre', pour_id: leo }, claire);
+test('home: mine first in « À caser »; « Pour moi » leaves out the ones for others only', () => {
+  const pourLeo = m.creerTache({ titre: 'Ranger la chambre', pour_ids: [leo] }, claire);
   maintenant = { jour: '2026-11-24', heure: '08:00' };
-  const pourTous = m.creerTache({ titre: 'Vider le grenier' }, claire);
+  const pourMoi = m.creerTache({ titre: 'Vider le grenier' }, claire);
   const caser = m.accueil(claire, 'tous').caser.map(t => t.id);
-  assert.ok(caser.indexOf(pourTous.id) < caser.indexOf(pourLeo.id) || !caser.includes(pourLeo.id));
-  const pourMoi = m.accueil(claire, 'moi');
-  assert.ok(![...pourMoi.caser, ...pourMoi.retard].some(t => t.pour?.id === leo));
+  assert.ok(caser.indexOf(pourMoi.id) < caser.indexOf(pourLeo.id) || !caser.includes(pourLeo.id));
+  const accueil = m.accueil(claire, 'moi');
+  assert.ok([...accueil.caser, ...accueil.retard].every(t => t.pour.some(p => p.id === claire)));
+});
+
+test('a task is seen only by its author, the people it is for and the ones it is shown to', () => {
+  const voit = (id, moi) => m.taches(moi).some(t => t.id === id);
+  // Claire gives a task to Thomas: both see it, Léo does not.
+  const a = m.creerTache({ titre: 'Changer l’ampoule', pour_ids: [thomas] }, claire);
+  assert.deepEqual(a.pour.map(p => p.nom), ['Thomas']);
+  assert.deepEqual([voit(a.id, claire), voit(a.id, thomas), voit(a.id, leo)], [true, true, false]);
+  assert.throws(() => m.tache(a.id, leo), { statut: 404 });
+  assert.throws(() => m.cocher(a.id, leo), { statut: 404 });
+  assert.throws(() => m.modifierTache(a.id, { titre: 'x' }, leo), { statut: 404 });
+  assert.throws(() => m.supprimerTache(a.id, leo), { statut: 404 });
+  // Thomas gives one to Claire and himself, and shows it to Léo: all three see it.
+  const b = m.creerTache({ titre: 'Préparer le goûter', pour_ids: [claire, thomas], visible_ids: [leo, thomas] }, thomas);
+  assert.deepEqual(b.pour.map(p => p.nom), ['Claire', 'Thomas']);
+  assert.deepEqual(b.visible_par.map(p => p.nom), ['Léo']);
+  assert.ok([claire, thomas, leo].every(moi => voit(b.id, moi)));
+  // Léo sees it, but it is not for him.
+  assert.ok(!m.accueil(leo, 'moi').caser.some(t => t.id === b.id));
+  assert.ok(!m.aTrier(leo).some(t => t.id === b.id));
+  // Done by Thomas: only those who see it see it in « Fait récemment ».
+  const c = m.creerTache({ titre: 'Secret', quand: 'date', echeance: '2026-11-23' }, thomas);
+  m.cocher(c.id, thomas);
+  assert.ok(m.accueil(thomas).fait.some(r => r.tache_id === c.id));
+  assert.ok(!m.accueil(claire).fait.some(r => r.tache_id === c.id));
+  // Taken off by its author, Léo no longer sees it; the author always does.
+  const sans = m.modifierTache(b.id, { pour_ids: [claire], visible_ids: [] }, thomas);
+  assert.deepEqual(sans.pour.map(p => p.nom), ['Claire']);
+  assert.deepEqual([voit(b.id, thomas), voit(b.id, leo)], [true, false]);
+  // Checked by Thomas, then taken away from him: he can no longer undo it.
+  const d = m.creerTache({ titre: 'Rendre les livres', pour_ids: [thomas] }, claire);
+  const { realisation } = m.cocher(d.id, thomas);
+  m.modifierTache(d.id, { pour_ids: [claire] }, claire);
+  assert.throws(() => m.annulerRealisation(realisation, thomas), { statut: 404 });
+});
+
+test('a task is for at least one member of the family, me by default', () => {
+  assert.deepEqual(m.creerTache({ titre: 'Pour moi' }, leo).pour.map(p => p.id), [leo]);
+  assert.deepEqual(m.creerTache({ titre: 'Vide', pour_ids: [] }, leo).pour.map(p => p.id), [leo]);
+  assert.throws(() => m.creerTache({ titre: 'x', pour_ids: [999] }, claire), { statut: 400 });
+  assert.throws(() => m.creerTache({ titre: 'x', visible_ids: [999] }, claire), { statut: 400 });
+  assert.throws(() => m.creerTache({ titre: 'x', pour_ids: 3 }, claire), { statut: 400 });
+  const t = m.creerTache({ titre: 'Pour deux', pour_ids: [thomas, leo] }, claire);
+  assert.throws(() => m.modifierTache(t.id, { pour_ids: [] }, claire), { statut: 400 });
+  // Changed without saying who: still for the same people.
+  assert.deepEqual(m.modifierTache(t.id, { note: 'Vite' }, thomas).pour.map(p => p.nom), ['Léo', 'Thomas']);
 });
 
 test('the weekly sorting: on Sundays, or when a task waits too long; skipped until next week', () => {

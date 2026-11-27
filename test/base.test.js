@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ouvrirBase, SAUVEGARDES_GARDEES, VERSION } from '../base.js';
+import { MIGRATIONS, ouvrirBase, SAUVEGARDES_GARDEES, VERSION } from '../base.js';
 
 const nouveauDossier = () => mkdtempSync(path.join(tmpdir(), 'taches-base-'));
 const sauvegardes = dossier => readdirSync(path.join(dossier, 'sauvegardes')).sort();
@@ -41,4 +41,34 @@ test('a database from a newer version is refused, untouched', () => {
   future.exec(`PRAGMA user_version = ${VERSION + 1}`);
   future.close();
   assert.throws(() => ouvrirBase(dossier), /version plus récente/);
+});
+
+test('version 2: what was for everyone goes to Alexandra and Léandre, what was for someone stays theirs', () => {
+  const dossier = nouveauDossier();
+  const v1 = new DatabaseSync(path.join(dossier, 'taches.db'));
+  v1.exec(`${MIGRATIONS[0]}; PRAGMA user_version = 1;`);
+  v1.exec(`
+    INSERT INTO personnes (id, nom, couleur, connexion) VALUES
+      (1, 'Alexandra', '#b3362f', 1), (2, ' Léandre Dieterlen', '#2f7fa8', 1), (3, 'Léo', '#4a9b77', 0), (4, 'Alexis', '#000000', 1);
+    INSERT INTO taches (id, titre, pour_id, auteur_id, cree_le, revue_le) VALUES
+      (10, 'Pour tous', NULL, 3, '2026-11-01 08:00', '2026-11-01'),
+      (11, 'Pour Léo', 3, 1, '2026-11-01 08:00', '2026-11-01');`);
+  v1.close();
+  const db = ouvrirBase(dossier);
+  const partages = db.prepare('SELECT tache_id, personne_id, role FROM partages ORDER BY tache_id, personne_id').all()
+    .map(p => [p.tache_id, p.personne_id, p.role]);
+  assert.deepEqual(partages, [[10, 1, 'pour'], [10, 2, 'pour'], [11, 3, 'pour']]);
+  assert.ok(sauvegardes(dossier).some(f => f.endsWith(`-avant-version-${VERSION}.db`)));
+  db.close();
+
+  // Without them, a task for everyone goes to its author.
+  const autre = nouveauDossier();
+  const ailleurs = new DatabaseSync(path.join(autre, 'taches.db'));
+  ailleurs.exec(`${MIGRATIONS[0]}; PRAGMA user_version = 1;
+    INSERT INTO personnes (id, nom, couleur) VALUES (5, 'Claire', '#b3362f');
+    INSERT INTO taches (id, titre, auteur_id, cree_le, revue_le) VALUES (20, 'Pour tous', 5, '2026-11-01 08:00', '2026-11-01');`);
+  ailleurs.close();
+  const db2 = ouvrirBase(autre);
+  assert.deepEqual({ ...db2.prepare('SELECT personne_id, role FROM partages WHERE tache_id = 20').get() }, { personne_id: 5, role: 'pour' });
+  db2.close();
 });

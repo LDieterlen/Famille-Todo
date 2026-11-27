@@ -10,6 +10,8 @@ runs alone (`npm start`) for development. User-facing text (UI, README, commits)
 - `public/dates.js` (home days, recurrences) and `public/devine.js` (reading the title) are pure modules used by both
   the server and the pages; days are 'YYYY-MM-DD' at home time (Europe/Paris), handled at noon UTC.
 - Business rules live in `modele.js`: soft deadlines and undated tasks are never late; categories belong to one member;
-  a member who leaves is only marked `parti` (their data stays).
+  a member who leaves is only marked `parti` (their data stays). A task is for one member or more (table `partages`,
+  role `pour`; never « everyone ») and only its author, those members and the ones it is shown to (role `voit`) may
+  see or act on it: every query of tasks goes through `VISIBLE` / `existante(id, moi)`.
 - Design references: the mock-ups of the Maquettes tab (« Directives pour « Nos tâches » », direction A).
 - `npm test` must stay green.

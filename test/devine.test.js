@@ -38,7 +38,8 @@ test('repetitions, categories and people', () => {
   const r = lire('Acheter des piles #maison @tho');
   assert.equal(r.titre, 'Acheter des piles');
   assert.equal(r.categorie_id, 1);
-  assert.equal(r.pour_id, 7);
+  assert.deepEqual(r.pour_ids, [7]);
+  assert.deepEqual(lire('Goûter @claire @léo @claire').pour_ids, [4, 9]);
   assert.equal(lire('Acheter du pain').categorie_id, 3);
 });
 

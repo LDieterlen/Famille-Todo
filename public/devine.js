@@ -1,6 +1,7 @@
 // Reads what the title of a new task already says: « Dentiste Léo mercredi 16h30 #santé ».
-// Dates, times and repetitions are taken out of the title; #catégorie and @prénom too. A word
-// that hints at one of my categories (« dentiste » → Santé) only picks it, the title keeps it.
+// Dates, times and repetitions are taken out of the title; #catégorie and @prénom (one or more)
+// too. A word that hints at one of my categories (« dentiste » → Santé) only picks it, the title
+// keeps it.
 import { ajouterJours, dateValide, dimanche, finDuMois, jourSemaine, premiere, weekend } from './dates.js';
 
 // Same length as the text, so that a match found here is cut at the same place in the title.
@@ -102,7 +103,7 @@ export function deviner(titre, { aujourdhui, categories = [], personnes = [] }) 
   prendre(/@([\p{L}\d'-]+)/gu, m => {
     const p = parNom(personnes, m[1]);
     if (!p) return false;
-    champs.pour_id = p.id;
+    champs.pour_ids = [...new Set([...champs.pour_ids ?? [], p.id])];
     reconnus.add('pour qui');
   });
   if (champs.categorie_id == null) {
